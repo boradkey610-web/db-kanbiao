@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#1757D4"/>
+  <g fill="#fff">
+    <ellipse cx="32" cy="18" rx="18" ry="7"/>
+    <path d="M14 24c4 3 10.5 5 18 5s14-2 18-5v7c0 4-8 7-18 7s-18-3-18-7Z"/>
+    <path d="M14 37c4 3 10.5 5 18 5s14-2 18-5v7c0 4-8 7-18 7s-18-3-18-7Z"/>
+  </g>
+</svg>
