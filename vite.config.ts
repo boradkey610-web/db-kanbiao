@@ -41,6 +41,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
 
   return {
     base: './',
+    worker: { format: 'es' },
     plugins: [react(), tailwindcss(), ...(file ? [localPreviewCsv(file)] : [])],
     define: { 'import.meta.env.CSV_LENS_DEV_PRELOAD': JSON.stringify(Boolean(file)) },
     server: file ? { host: '127.0.0.1' } : undefined,

@@ -151,10 +151,17 @@ export default function Workbench({ initialDataset }: { initialDataset?: Dataset
     if(!files.length || controller.current)return
     const ctrl=new AbortController();controller.current=ctrl;setError('');setBusy('准备读取文件')
     const added:Dataset[]=[], errors:string[]=[]
+    let importedFiles=0
     try{
       for(const file of files){
-        if(!/\.(csv|tsv)$/i.test(file.name)){errors.push(`${file.name}：请选择 .csv 或 .tsv 文件。`);continue}
-        try{added.push(await runJob<Dataset>({type:'parse',file,encoding,delimiter},ctrl.signal,s=>setBusy(`${s} · ${file.name}`)))}
+        const isExcel=/\.xlsx?$/i.test(file.name)
+        if(!isExcel&&!/\.(csv|tsv)$/i.test(file.name)){errors.push(`${file.name}：请选择 CSV、TSV 或 Excel 文件。`);continue}
+        try{
+          const onStage=(stage:string)=>setBusy(`${stage} · ${file.name}`)
+          if(isExcel)added.push(...await runJob<Dataset[]>({type:'parse-workbook',file},ctrl.signal,onStage))
+          else added.push(await runJob<Dataset>({type:'parse',file,encoding,delimiter},ctrl.signal,onStage))
+          importedFiles++
+        }
         catch(e){if(ctrl.signal.aborted)throw e;errors.push(`${file.name}：${e instanceof Error?e.message:'读取失败'}`)}
       }
       if(ctrl.signal.aborted)throw ctrl.signal.reason
@@ -168,7 +175,8 @@ export default function Workbench({ initialDataset }: { initialDataset?: Dataset
           addData(added)
           errors.push('未能保存到浏览器，这批文件仅在当前页面可用。')
         }
-        notify(`已在本机导入 ${added.length} 个文件`,true)
+        const sheetCount=added.length===importedFiles?'':`，共 ${added.length} 张表`
+        notify(`已在本机导入 ${importedFiles} 个文件${sheetCount}`,true)
       }
       setError(errors.join('\n'))
     }catch{notify('已取消导入，本批文件未加入工作区')}
@@ -185,18 +193,18 @@ export default function Workbench({ initialDataset }: { initialDataset?: Dataset
     try{
       const csv=await runJob<string>({type:'export',dataset:data,rows:exportAll?data.rows:rows,safe:safeExport,source:includeSource},ctrl.signal)
       const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}))
-      const a=document.createElement('a');a.href=url;a.download=data.name.replace(/\.(csv|tsv)$/i,'')+(safeExport?'_safe':'_result')+'.csv';a.click()
+      const a=document.createElement('a');a.href=url;a.download=data.name.replace(/\.(csv|tsv|xlsx?)$/i,'')+(safeExport?'_safe':'_result')+'.csv';a.click()
       setTimeout(()=>URL.revokeObjectURL(url),1000)
       notify('CSV 已生成，浏览器正在下载');setModal(null)
     }catch(e){if(!ctrl.signal.aborted)setError(e instanceof Error?e.message:'导出失败')}
     finally{controller.current=null;setBusy('')}
   }
   return <div className={`app-shell ${dragging?'dragging':''} ${navCollapsed?'nav-collapsed':''}`} onDragOver={e=>{e.preventDefault();if(e.dataTransfer.types.includes('Files'))setDragging(true)}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDragging(false)}} onDrop={e=>{e.preventDefault();setDragging(false);void importFiles([...e.dataTransfer.files])}}>
-    <input ref={fileInput} type="file" accept=".csv,.tsv" multiple className="sr-only" aria-label="选择 CSV 或 TSV 文件" onChange={e=>void importFiles([...e.target.files ?? []])}/>
+    <input ref={fileInput} type="file" accept=".csv,.tsv,.xlsx,.xls" multiple className="sr-only" aria-label="选择 CSV、TSV 或 Excel 文件" onChange={e=>void importFiles([...e.target.files ?? []])}/>
     {dragging&&<div className="drop-overlay"><Upload size={32}/><h2>松开即可导入</h2><p>文件只在当前浏览器中读取</p></div>}
     {narrow&&mobileNav&&<button className="nav-scrim" aria-label="关闭文件导航" onClick={()=>setNavOpen(false)}/>}
     <aside id="file-navigation" className={`sidebar ${mobileNav?'is-open':''}`} aria-label="文件导航" hidden={!navExpanded} onKeyDown={e=>{if(e.key==='Escape')setNavOpen(false)}}>
-      <div className="brand"><img className="brand-mark shrink-0" src={`${import.meta.env.BASE_URL}lens.svg?v=4`} alt=""/><div><strong>DB看表</strong><span>CSV / TSV 查看器</span></div><button ref={collapseNavRef} className="sidebar-toggle collapse-nav" aria-label="收起文件栏" title="向左收起文件栏" aria-controls="file-navigation" aria-expanded={navExpanded} onClick={()=>setNavOpen(false)}><ChevronLeft aria-hidden="true" size={18} strokeWidth={2.4}/></button></div>
+      <div className="brand"><img className="brand-mark shrink-0" src={`${import.meta.env.BASE_URL}lens.svg?v=4`} alt=""/><div><strong>DB看表</strong><span>CSV / Excel 查看器</span></div><button ref={collapseNavRef} className="sidebar-toggle collapse-nav" aria-label="收起文件栏" title="向左收起文件栏" aria-controls="file-navigation" aria-expanded={navExpanded} onClick={()=>setNavOpen(false)}><ChevronLeft aria-hidden="true" size={18} strokeWidth={2.4}/></button></div>
       <div className="sidebar-section-label"><span>当前工作区</span><span>{datasets.length}</span></div>
       <nav className="file-list">{datasets.length?datasets.map(d=><div key={d.id} className={`file-item ${data?.id===d.id?'active':''}`}><button aria-label={`打开 ${d.name}`} onClick={()=>openFile(d.id)}><FileSpreadsheet size={17}/><span><strong>{d.name}</strong><small>{d.rows.length.toLocaleString()} 行{d.generated?' · 整理结果':''}</small></span></button><button className="rename-file" aria-label={`重命名 ${d.name}`} title="重命名" onClick={()=>setRename({file:d,value:d.name})}><Pencil size={13}/></button><button className="remove-file" aria-label={`移除 ${d.name}`} title={d.localKey && d.localKey!==previewKey?'从此浏览器移除':'移除'} onClick={()=>void removeFile(d)}><X size={13}/></button></div>):<div className="sidebar-empty"><Files size={22}/><span>导入的文件会显示在这里</span></div>}</nav>
       <div className="sidebar-tools"><button onClick={()=>setModal('settings')}><Settings2 size={16}/>阅读与导入设置</button><button onClick={()=>setModal('help')}><CircleHelp size={16}/>使用说明</button></div>
@@ -207,8 +215,8 @@ export default function Workbench({ initialDataset }: { initialDataset?: Dataset
       {error&&<div role="alert" className="error-banner">{error}<button className="text-button" onClick={()=>setError('')}>关闭提示</button></div>}
       {busy&&<div role="status" className="busy-banner"><span className="spinner"/>{busy}{!savingFiles&&<button onClick={()=>controller.current?.abort()}>取消处理</button>}</div>}
       {!data?<section className="welcome">
-        <h1>打开文件，开始读表</h1><p className="welcome-copy">导入 CSV 或 TSV。文件只在当前浏览器内处理。</p>
-        <div className="drop-zone" onClick={chooseFile} role="button" tabIndex={0} aria-label="拖入或选择文件" onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();chooseFile()}}}><span className="upload-icon"><Upload size={26}/></span><h2>拖入 CSV 或 TSV 文件</h2><p>可一次拖入或选择多个文件，导入后在文件栏切换。</p><span className="import-limit">单文件 ≤ 50 MB / 20 万行 · UTF-8，其他编码可在设置中选择</span></div>
+        <h1>打开文件，开始读表</h1><p className="welcome-copy">导入 CSV、TSV 或 Excel 文件。文件只在当前浏览器内处理。</p>
+        <div className="drop-zone" onClick={chooseFile} role="button" tabIndex={0} aria-label="拖入或选择文件" onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();chooseFile()}}}><span className="upload-icon"><Upload size={26}/></span><h2>拖入 CSV、TSV 或 Excel 文件</h2><p>可一次拖入或选择多个文件，导入后在文件栏切换。</p><span className="import-limit">单文件 ≤ 50 MB / 20 万行 · 支持 .xlsx 和 .xls</span></div>
         <div className="demo-entry"><span>想先看看效果？</span><button className="text-button" onClick={()=>addData(demoDatasets())}>查看合成示例<ArrowRight size={15}/></button></div>
         <div className="welcome-hints"><span>点单元格，看完整值</span><span>时间戳一键转日期</span><span>多文件合并、去重、关联</span></div>
         <p className="welcome-footer"><ShieldCheck size={14}/>导入的文件保存在当前浏览器，无需上传。</p>
@@ -259,10 +267,10 @@ export default function Workbench({ initialDataset }: { initialDataset?: Dataset
       </div>
     </Modal>}
     {modal==='columns'&&data&&<Modal title="列设置" onClose={closeModal}><div className="modal-body"><p className="muted">隐藏只影响展示，不影响搜索、整理或导出。</p><div className="column-settings">{data.columns.map((c,i)=><div key={c.id}><label><input type="checkbox" checked={!view.hidden.includes(i)} onChange={()=>toggleField(i)}/><span>{c.label}<small>{stats?.columns[i].distinct} 个不同值 · {stats?.columns[i].empty} 个空值</small></span></label><label className="pin-choice"><input type="checkbox" checked={view.pinned.includes(i)} onChange={()=>updateView({pinned:view.pinned.includes(i)?view.pinned.filter(j=>j!==i):[...view.pinned,i]})}/>固定</label><input type="number" min={80} max={800} aria-label={`${c.label} 列宽`} value={view.widths[i]??defaultWidths[i]} onChange={e=>updateView({widths:{...view.widths,[i]:Math.max(80,Math.min(800,Number(e.target.value)||80))}})}/></div>)}</div><div className="modal-actions"><button onClick={()=>updateView({hidden:[],pinned:defaultView.pinned,widths:{}})}>恢复默认列</button><button className="primary" onClick={closeModal}>返回浏览</button></div></div></Modal>}
-    {modal==='settings'&&<Modal title="阅读与导入设置" onClose={closeModal}><div className="modal-body settings-grid"><label>日期显示时区<select value={zone} onChange={e=>setZone(e.target.value)}><option value="Asia/Shanghai">北京时间 UTC+8</option><option value="UTC">UTC</option><option value="local">本机时区</option></select></label><label>表格密度<select value={density} onChange={e=>setDensity(e.target.value)}><option value="comfortable">舒适</option><option value="compact">紧凑</option></select></label><hr/><p className="muted">以下设置对下一次导入生效，已导入数据不重新解释。</p><label>文件编码<select value={encoding} onChange={e=>setEncoding(e.target.value)}><option value="utf-8">UTF-8 / UTF-8 BOM（默认）</option><option value="gb18030">GB18030 / GBK</option><option value="utf-16le">UTF-16LE</option></select></label><label>字段分隔符<select value={delimiter} onChange={e=>setDelimiter(e.target.value)}><option value="">自动识别</option><option value=",">逗号</option><option value={'\t'}>制表符 Tab</option><option value=";">分号</option><option value="|">竖线</option></select></label><div className="modal-actions"><button className="primary" onClick={closeModal}>应用设置</button></div></div></Modal>}
+    {modal==='settings'&&<Modal title="阅读与导入设置" onClose={closeModal}><div className="modal-body settings-grid"><label>日期显示时区<select value={zone} onChange={e=>setZone(e.target.value)}><option value="Asia/Shanghai">北京时间 UTC+8</option><option value="UTC">UTC</option><option value="local">本机时区</option></select></label><label>表格密度<select value={density} onChange={e=>setDensity(e.target.value)}><option value="comfortable">舒适</option><option value="compact">紧凑</option></select></label><hr/><p className="muted">编码和分隔符只影响下一次 CSV / TSV 导入。</p><label>文件编码<select value={encoding} onChange={e=>setEncoding(e.target.value)}><option value="utf-8">UTF-8 / UTF-8 BOM（默认）</option><option value="gb18030">GB18030 / GBK</option><option value="utf-16le">UTF-16LE</option></select></label><label>字段分隔符<select value={delimiter} onChange={e=>setDelimiter(e.target.value)}><option value="">自动识别</option><option value=",">逗号</option><option value={'\t'}>制表符 Tab</option><option value=";">分号</option><option value="|">竖线</option></select></label><div className="modal-actions"><button className="primary" onClick={closeModal}>应用设置</button></div></div></Modal>}
     {modal==='export'&&data&&<Modal title="导出 CSV" onClose={closeModal}><div className="modal-body settings-grid"><label>导出范围<select aria-label="导出范围" value={exportAll?'all':'filtered'} onChange={e=>setExportAll(e.target.value==='all')}><option value="filtered">当前筛选结果 · {rows.length} 行</option><option value="all">全部记录 · {data.rows.length} 行</option></select></label><label className="check-row"><input type="checkbox" checked={safeExport} onChange={e=>setSafeExport(e.target.checked)}/>电子表格安全模式</label><p className="form-hint">安全模式会在可能被 Excel 当作公式的文本前加单引号。关闭时完全保留原值，打开文件前请确认来源可信。</p><label className="check-row"><input type="checkbox" checked={includeSource} onChange={e=>setIncludeSource(e.target.checked)}/>附带来源记录列</label>{data.columns.some(c=>c.sensitive)&&<label className="check-row sensitive-confirm"><input type="checkbox" checked={confirmSensitive} onChange={e=>setConfirmSensitive(e.target.checked)}/>我了解导出文件会包含未遮罩的敏感字段原值</label>}<p className="form-hint">所有列都会导出，包括已隐藏的列；日期和 JSON 使用原始值。UTF-8 BOM 编码。</p><div className="modal-actions"><button onClick={closeModal}>返回浏览</button><button className="primary" disabled={Boolean(busy)||querying||(data.columns.some(c=>c.sensitive)&&!confirmSensitive)} onClick={()=>void exportResult()}><Download size={15}/>下载 CSV</button></div></div></Modal>}
     {modal==='help'&&<Modal title="使用说明" onClose={closeModal}><div className="modal-body help-copy">
-      <h3>从文件开始</h3><p>将导出的 CSV/TSV 拖到这里，或点击顶部「导入文件」。导入的文件保存在当前浏览器，重新打开可继续查看。文件栏里可以改显示名称，也可以移除本地副本。</p>
+      <h3>从文件开始</h3><p>将导出的 CSV、TSV 或 Excel 文件拖到这里或点击顶部「导入文件」。Excel 使用首个非空行作为表头，多张工作表会在文件栏分别显示。导入的文件保存在当前浏览器，重新打开可继续查看。文件栏里可以改显示名称，也可以移除本地副本。</p>
       <p>在「筛选」里勾选要显示的字段，默认展示全部字段。需要按字段值筛行时，点击「按值筛选」。</p>
       <h3>读清每个单元格</h3><p>点击单元格，在旁边的浮窗中阅读和复制原值。方向键可切换选择，点击浮窗外或按 Esc 可关闭。JSON 默认按缩进和换行显示，也可切换预览或原文。内容较长时可以直接滚动。打开「行操作」后，点行号查看整行详情，勾选两条记录可比较差异，行号与当前表格一致。文件栏顶部可一键收起，左上角可再次展开，不影响当前筛选与选中位置。</p>
       <p>顶部「时间戳 → 日期」只切换识别到的时间列，再点即可还原。时区可在「阅读与导入设置」修改，导出仍保留原始时间戳。路径筛选支持 gameType、items[0].name 等形式。</p>

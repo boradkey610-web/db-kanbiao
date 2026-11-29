@@ -14,14 +14,14 @@ it('uses an actual tab for the manual TSV delimiter', async () => {
   expect(option.value).toBe('\t')
   await user.selectOptions(screen.getByLabelText('字段分隔符'), option)
   await user.click(screen.getByRole('button',{name:'应用设置'}))
-  fireEvent.change(screen.getByLabelText('选择 CSV 或 TSV 文件'), {target:{files:[new File(['id\tname\n0007\t手动制表符'], 'tab.csv')]}})
+  fireEvent.change(screen.getByLabelText('选择 CSV、TSV 或 Excel 文件'), {target:{files:[new File(['id\tname\n0007\t手动制表符'], 'tab.csv')]}})
   expect(await screen.findByText('手动制表符')).toBeInTheDocument()
 })
 it('keeps exact JSON whitespace in the raw-value disclosure', async () => {
   const user = userEvent.setup()
   const raw = '{  "n":9223372036854775807 }'
   render(<Workbench />)
-  fireEvent.change(screen.getByLabelText('选择 CSV 或 TSV 文件'), {target:{files:[new File(['id,json\n1,"{  ""n"":9223372036854775807 }"'], 'raw.csv')]}})
+  fireEvent.change(screen.getByLabelText('选择 CSV、TSV 或 Excel 文件'), {target:{files:[new File(['id,json\n1,"{  ""n"":9223372036854775807 }"'], 'raw.csv')]}})
   await user.click(await screen.findByRole('button',{name:'行操作'}))
   await user.click(screen.getAllByRole('button',{name:/查看记录/})[0])
   const fields = screen.getByRole('complementary',{name:'记录详情'}).querySelectorAll('.detail-field')
@@ -41,11 +41,11 @@ it('opens a clearly marked synthetic sample, searches and reads JSON details', a
 })
 it('imports a real File without persistence and reports malformed CSV', async () => {
   render(<Workbench />)
-  fireEvent.change(screen.getByLabelText('选择 CSV 或 TSV 文件'), {target:{files:[new File(['id,name\n0007,本地测试'], 'test.csv', {type:'text/csv'})]}})
+  fireEvent.change(screen.getByLabelText('选择 CSV、TSV 或 Excel 文件'), {target:{files:[new File(['id,name\n0007,本地测试'], 'test.csv', {type:'text/csv'})]}})
   expect(await screen.findByText('本地测试')).toBeInTheDocument()
   expect(screen.getByText('0007')).toBeInTheDocument()
   expect(localStorage.length).toBe(0)
-  fireEvent.change(screen.getByLabelText('选择 CSV 或 TSV 文件'), {target:{files:[new File(['a,b\n1,"broken'], 'broken.csv')]}})
+  fireEvent.change(screen.getByLabelText('选择 CSV、TSV 或 Excel 文件'), {target:{files:[new File(['a,b\n1,"broken'], 'broken.csv')]}})
   expect(await screen.findByRole('alert')).toHaveTextContent('引号')
 })
 it('opens the first of multiple CSVs and keeps each schema and field selection independent', async () => {
@@ -53,7 +53,7 @@ it('opens the first of multiple CSVs and keeps each schema and field selection i
   render(<Workbench />)
   expect(screen.getByText('可一次拖入或选择多个文件，导入后在文件栏切换。')).toBeInTheDocument()
 
-  await user.upload(screen.getByLabelText('选择 CSV 或 TSV 文件'), [
+  await user.upload(screen.getByLabelText('选择 CSV、TSV 或 Excel 文件'), [
     new File(['id,game_name\n0007,Demo game'], 'games.csv', {type:'text/csv'}),
     new File(['task_id,status,updated_at\nT42,done,2026-01-01'], 'tasks.csv', {type:'text/csv'}),
   ])
@@ -79,7 +79,7 @@ it('opens the first of multiple CSVs and keeps each schema and field selection i
 it('renames an imported file from the sidebar without changing its cells', async () => {
   const user = userEvent.setup()
   render(<Workbench />)
-  await user.upload(screen.getByLabelText('选择 CSV 或 TSV 文件'),
+  await user.upload(screen.getByLabelText('选择 CSV、TSV 或 Excel 文件'),
     new File(['id,name\n0007,Demo game'], 'games.csv', {type:'text/csv'}))
   await screen.findByRole('heading',{name:'games.csv'})
   const navigation = within(screen.getByRole('complementary',{name:'文件导航'}))
@@ -114,7 +114,7 @@ it('previews deduplication before creating a separate result file', async () => 
 it('filters parsed field visibility with all fields shown by default', async () => {
   const user=userEvent.setup()
   render(<Workbench />)
-  fireEvent.change(screen.getByLabelText('选择 CSV 或 TSV 文件'), {
+  fireEvent.change(screen.getByLabelText('选择 CSV、TSV 或 Excel 文件'), {
     target:{files:[new File(['first_key,second_key,other_key\n1,A,X\n2,B,Y'],'columns.csv')]},
   })
   await screen.findByRole('heading',{name:'columns.csv'})

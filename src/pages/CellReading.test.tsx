@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitForElementToBeRemoved, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import Papa from 'papaparse'
+import { utils, write } from 'xlsx'
 import Workbench from './Workbench'
 import { formatTime } from '../core/read'
 import { parseTable } from '../core/parse'
@@ -12,12 +13,36 @@ beforeEach(()=>vi.stubGlobal('ResizeObserver',class {observe(){} disconnect(){}}
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 async function open(csv = 'id,name,create_time\n1790000000000,第一条,1790000000000\n000002,第二条,1790000300') {
   render(<Workbench />)
-  fireEvent.change(screen.getByLabelText('选择 CSV 或 TSV 文件'), {target:{files:[new File([csv], 'reading.csv')]}})
+  fireEvent.change(screen.getByLabelText('选择 CSV、TSV 或 Excel 文件'), {target:{files:[new File([csv], 'reading.csv')]}})
   await screen.findByRole('heading',{name:'reading.csv'})
 }
 const cells = () => screen.getByRole('table').querySelectorAll('tbody tr:first-child td:not(.row-control)')
 const inspector = () => screen.getByRole('region',{name:'单元格原值'})
 const value = () => screen.getByLabelText('单元格内容')
+
+it('opens Hive Excel files dropped with CSV and formats worksheet JSON in the existing inspector', async () => {
+  const user = userEvent.setup()
+  const payload = '{"textType":3,"gameName":"测试"}'
+  const workbook = utils.book_new()
+  utils.book_append_sheet(workbook, utils.aoa_to_sheet([['id','content_json'], ['0007',payload]]), '结果')
+  utils.book_append_sheet(workbook, utils.aoa_to_sheet([['status'], ['done']]), '状态')
+  const file = new File([write(workbook,{type:'array',bookType:'xlsx'}) as ArrayBuffer], 'Hive导出.xlsx')
+  render(<Workbench />)
+
+  fireEvent.drop(screen.getByRole('button',{name:'拖入或选择文件'}), {
+    dataTransfer:{files:[file,new File(['id,name\n1,Demo'],'compare.csv')]},
+  })
+  expect(await screen.findByRole('heading',{name:'Hive导出 · 结果'})).toBeInTheDocument()
+  await user.click(screen.getByRole('cell',{name:/textType/}))
+  expect(screen.getByRole('button',{name:'格式化'})).toHaveAttribute('aria-pressed','true')
+  expect(screen.getByLabelText('单元格内容').textContent).toContain('\n  "textType": 3')
+  await user.click(screen.getByRole('button',{name:'原文'}))
+  expect(screen.getByLabelText('单元格内容').textContent).toBe(payload)
+
+  await user.click(screen.getByRole('button',{name:'打开 Hive导出 · 状态'}))
+  expect(screen.getByRole('cell',{name:'done'})).toBeInTheDocument()
+  expect(screen.getByRole('button',{name:'打开 compare.csv'})).toBeInTheDocument()
+})
 
 it('starts the workbench with the optional development dataset already selected', () => {
   const fixture = parseTable('id,name\n1,synthetic-preview', 'local-preview.csv')
@@ -193,7 +218,7 @@ it('clears the inspector on filtering and switching files', async () => {
   expect(screen.queryByRole('region',{name:'单元格原值'})).not.toBeInTheDocument()
   expect(screen.queryByRole('textbox',{name:'单元格内容'})).not.toBeInTheDocument()
   fireEvent.click(cells()[1])
-  fireEvent.change(screen.getByLabelText('选择 CSV 或 TSV 文件'), {target:{files:[new File(['id\n0007'], 'other.csv')]}})
+  fireEvent.change(screen.getByLabelText('选择 CSV、TSV 或 Excel 文件'), {target:{files:[new File(['id\n0007'], 'other.csv')]}})
   await screen.findByRole('heading',{name:'other.csv'})
   expect(screen.queryByRole('region',{name:'单元格原值'})).not.toBeInTheDocument()
 })
